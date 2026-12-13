@@ -25,6 +25,8 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
   const [currentState, setCurrentState] = useState<PracticeState>("scenario-select")
   const [scenarioId, setScenarioId] = useState<string>("interview")
   
+  const selected = scenarios.find(item => item.id === scenarioId)
+  const [question, setQuestion] = useState({prompt:"",local:false})
   // Track attempts for the "Try Again" feature
   const [attempts, setAttempts] = useState<PracticeAttempt[]>([])
   const [sessionId, setSessionId] = useState<string | undefined>(undefined)
@@ -44,11 +46,11 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
       toast.error("Analysis Failed", {
         description: data.error,
       })
-      // Reset to recording so they can try again if they want, or they can navigate away
-      setCurrentState("recording")
+      setCurrentState("setup")
       return
     }
     
+    if (data.saved === false) toast.warning("Your report could not be fully saved. Keep this page open to review it.", {duration: 15000})
     if (data.sessionId) setSessionId(data.sessionId)
     setAttempts((prev) => [...prev, { transcript: currentTranscript, reportData: data }])
     setCurrentState("report")
@@ -57,7 +59,7 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
   return (
     <div className="flex h-full min-h-[80vh] w-full flex-col items-center justify-center p-6 relative">
       {!isAuthenticated && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 z-50">
+        <div className="mb-6 flex flex-col items-center gap-1 z-50">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
             Guest Mode
           </div>
@@ -72,6 +74,8 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
             <ScenarioSelectionView 
               scenarios={scenarios}
               onSelect={(id) => {
+                setAttempts([])
+                setSessionId(undefined)
                 setScenarioId(id)
                 setCurrentState("setup")
               }} 
@@ -81,7 +85,10 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
 
         {currentState === "setup" && (
           <motion.div key="setup" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.05 }} className="w-full max-w-4xl">
-            <SetupView onStart={() => setCurrentState("countdown")} />
+            <SetupView slug={selected.slug} title={selected.title} onStart={(prompt, local) => {
+              setQuestion({prompt, local})
+              setCurrentState("countdown")
+            }} />
           </motion.div>
         )}
         
@@ -93,7 +100,7 @@ export function PracticeSessionShell({ scenarios = [], isAuthenticated = false }
         
         {currentState === "recording" && (
           <motion.div key="recording" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.05 }} className="w-full max-w-4xl">
-            <RecordingView onFinish={(text, durationSeconds) => {
+            <RecordingView {...question} onExit={() => setCurrentState("scenario-select")} onFinish={(text, durationSeconds) => {
               setCurrentTranscript(text)
               setCurrentDuration(durationSeconds)
               setCurrentState("analyzing")

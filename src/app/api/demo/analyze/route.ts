@@ -21,7 +21,7 @@ export async function POST(req: Request) {
 
     const { transcript, scenarioId, durationSeconds } = await req.json()
 
-    if (!transcript || !scenarioId) {
+    if (typeof transcript !== "string" || !transcript.trim() || transcript.length > 12000 || !scenarioId || !Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 120) {
       return NextResponse.json(
         { error: "A transcript and scenario are required." },
         { status: 400 }
@@ -35,9 +35,10 @@ export async function POST(req: Request) {
       .eq("id", scenarioId)
       .single()
 
+    if (!scenario) return NextResponse.json({error:"Scenario unavailable"}, {status:400})
     const analysis = await analyzeCommunication(
       transcript,
-      scenario?.slug || "job-interview",
+      scenario.slug,
       durationSeconds || 60
     )
 
@@ -55,9 +56,7 @@ export async function POST(req: Request) {
     console.error("Guest analysis pipeline error:", error)
     return NextResponse.json(
       {
-        error: error instanceof Error
-          ? error.message
-          : "Failed to analyze your practice session."
+        error: "Failed to analyze your practice session."
       },
       { status: 500 }
     )

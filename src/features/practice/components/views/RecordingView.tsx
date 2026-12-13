@@ -1,202 +1,107 @@
-import * as React from "react"
-import { useState, useEffect, useRef } from "react"
-import { motion } from "framer-motion"
+import { useEffect, useState, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { Square, Loader2 } from "lucide-react"
 
-interface RecordingViewProps {
-  onFinish: (transcript: string, durationSeconds: number) => void
-}
+interface Take { url:string; blob:Blob; seconds:number }
 
-export function RecordingView({ onFinish }: RecordingViewProps) {
-  const [seconds, setSeconds] = useState(0)
-  const [isProcessing, setIsProcessing] = useState(false)
-  
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const audioChunksRef = useRef<Blob[]>([])
+export function RecordingView({prompt, local, onFinish, onExit}: {
+  prompt:string; local:boolean; onFinish:(text:string,seconds:number)=>void; onExit:()=>void
+}) {
+  const [takes, save] = useState<Take[]>([])
+  const [round, retry] = useState(0)
+  const [phase, set] = useState<"waiting"|"live"|"review"|"sending"|"failed">("waiting")
+  const [seconds, tick] = useState(0)
+  const [error, fail] = useState("")
+  const recorder = useRef<MediaRecorder|null>(null)
+  const urls = useRef<string[]>([])
 
-  useEffect(() => {
-    let isMounted = true
+  useEffect(()=>{
+    const list = urls.current
+    return ()=>list.forEach(url=>URL.revokeObjectURL(url))
+  },[])
 
-    // Start Timer
-    const timer = setInterval(() => {
-      setSeconds(s => s + 1)
-    }, 1000)
-
-    // Initialize MediaRecorder
-    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
-      // If the component unmounted while we were waiting for permissions,
-      // immediately stop the tracks and discard the stream.
-      if (!isMounted) {
-        stream.getTracks().forEach(track => track.stop())
-        return
-      }
-
-      streamRef.current = stream
-      const mediaRecorder = new MediaRecorder(stream)
-      mediaRecorderRef.current = mediaRecorder
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data)
+  useEffect(()=>{
+    let active = true
+    let stream: MediaStream | undefined
+    let timer: number | undefined
+    function release(){
+      window.clearInterval(timer)
+      stream?.getTracks().forEach(track=>track.stop())
+    }
+    async function start(){
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({audio:true})
+        if (!active) return release()
+        const mic = new MediaRecorder(stream)
+        recorder.current = mic
+        const chunks: Blob[] = []
+        mic.ondataavailable = e=>{if(e.data.size) chunks.push(e.data)}
+        mic.onerror = ()=>{
+          mic.onstop = null
+          release()
+          if(active){fail("Recording stopped unexpectedly. Please try again.");set("failed")}
         }
-      }
-
-      mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, {
-          type: mediaRecorder.mimeType || "audio/webm",
-        })
-        // Clean up tracks immediately so the microphone indicator turns off
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach(track => track.stop())
+        mic.onstop = ()=>{
+          release()
+          if(!active) return
+          const blob = new Blob(chunks,{type:mic.mimeType || chunks[0]?.type || "audio/webm"})
+          if(!blob.size){fail("No audio captured. Check your microphone.");set("failed");return}
+          const url = URL.createObjectURL(blob)
+          urls.current.push(url)
+          if(urls.current.length>2) URL.revokeObjectURL(urls.current.shift()!)
+          save(old=>[...old.slice(-1),{url,blob,seconds:Math.max(1,Math.round((performance.now()-started)/1000))}])
+          set("review")
         }
-        await handleTranscription(audioBlob)
-      }
-
-      mediaRecorder.start()
-    }).catch(err => {
-      if (!isMounted) return
-      console.error("Microphone access denied or error:", err)
-      // Fallback for testing if no mic
-      setIsProcessing(true)
-      setTimeout(() => onFinish("I didn't actually record anything because microphone access failed, but this is a fallback transcript.", seconds), 2000)
-    })
-
-    return () => {
-      isMounted = false
-      clearInterval(timer)
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-        mediaRecorderRef.current.stop()
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop())
+        mic.start()
+        const started = performance.now()
+        set("live")
+        timer = window.setInterval(()=>{
+          const elapsed = Math.floor((performance.now()-started)/1000)
+          tick(elapsed)
+          if(elapsed>=90 && mic.state==="recording") mic.stop()
+        },200)
+      } catch {
+        release()
+        if(active){fail("Microphone unavailable. Allow access in a supported browser over HTTPS or localhost.");set("failed")}
       }
     }
-  }, [onFinish])
+    void start()
+    return ()=>{
+      active=false
+      if(recorder.current?.state==="recording") recorder.current.stop()
+      release()
+    }
+  },[round])
 
-  const handleTranscription = async (blob: Blob) => {
-    setIsProcessing(true)
-    const formData = new FormData()
-    const extension = blob.type.includes("mp4") || blob.type.includes("mpeg")
-      ? "mp4"
-      : blob.type.includes("ogg")
-        ? "ogg"
-        : "webm"
-    formData.append("file", blob, `recording.${extension}`)
-
+  async function submit(){
+    const take = takes[takes.length-1]
+    set("sending")
+    fail("")
+    const form = new FormData()
+    const ext = take.blob.type.includes("mp4")?"mp4":take.blob.type.includes("ogg")?"ogg":"webm"
+    form.append("file",take.blob,"answer."+ext)
     try {
-      const res = await fetch("/api/transcribe", {
-        method: "POST",
-        body: formData,
-      })
-
-      // Vercel may return an HTML error page (e.g., 404) which breaks JSON parsing.
-      // Guard against that by checking the response type before calling .json().
-      let data: any = {}
-      const contentType = res.headers.get("content-type") || ""
-      if (!res.ok) {
-        // Non‑2xx response – read as text for debugging and surface a clear error.
-        const errorText = await res.text()
-        console.error("Transcription API error:", res.status, errorText)
-        onFinish(`Transcription failed (status ${res.status}).`, seconds)
-        return
-      }
-      if (contentType.includes("application/json")) {
-        data = await res.json()
-      } else {
-        // Unexpected content – likely an HTML error page.
-        const raw = await res.text()
-        console.error("Unexpected non‑JSON response from transcribe API:", raw)
-        onFinish("Transcription failed: server returned unexpected response.", seconds)
-        return
-      }
-      if (data?.text) {
-        onFinish(data.text, seconds)
-      } else {
-        onFinish("Transcription failed to return text.", seconds)
-      }
-    } catch (error) {
-      console.error(error)
-      onFinish("An error occurred during transcription.", seconds)
+      const response = await fetch("/api/transcribe",{method:"POST",body:form,signal:AbortSignal.timeout(65000)})
+      const data = await response.json()
+      if(!response.ok || typeof data.text!=="string" || !data.text.trim()) throw new Error()
+      onFinish(data.text.trim(),take.seconds)
+    } catch {
+      fail("Could not transcribe this take. Check your connection, then retry or record again.")
+      set("review")
     }
   }
 
-  const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60)
-    const s = secs % 60
-    return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`
-  }
-
-  const handleStopClick = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-      mediaRecorderRef.current.stop()
-    }
-  }
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="flex h-full w-full flex-col items-center justify-center max-w-4xl mx-auto"
-    >
-      <div className="flex-1 flex flex-col items-center justify-center text-center w-full">
-        <span className="text-sm font-semibold tracking-widest text-primary uppercase mb-6">Question 1 of 5</span>
-        <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-tight text-balance mb-4">
-          Tell me about a time you had to lead a project without formal authority.
-        </h2>
-        <p className="text-muted-foreground font-medium text-lg">
-          Please speak clearly for about 30 seconds to get the best AI analysis.
-        </p>
+  return <section className="mx-auto max-w-xl space-y-5 rounded-3xl border bg-background p-7 shadow-sm">
+    <p dir="auto" className="font-serif text-3xl">{prompt}</p>
+    <p role="status">{phase==="waiting"?"Waiting for microphone…":phase==="live"?"Recording · "+seconds+" / 90 seconds":phase==="sending"?"Transcribing…":local?"Listen for a clear answer backed by one example.":"Review your latest take before sharing."}</p>
+    {error && <p role="alert">{error}</p>}
+    {phase==="live" && <Button onClick={()=>{if(recorder.current?.state==="recording") recorder.current.stop()}}>Finish answer</Button>}
+    {(phase==="review" || phase==="failed") && <>
+      {takes.map((take,i)=><div key={take.url}>{i===takes.length-1?"Latest":"Previous"} · {take.seconds}s<audio className="w-full" controls src={take.url}/></div>)}
+      <div className="flex flex-wrap gap-3">
+        {!local && takes.length>0 && <Button onClick={submit}>Send latest for coaching</Button>}
+        <Button variant="outline" onClick={()=>{tick(0);fail("");set("waiting");retry(n=>n+1)}}>Record again</Button>
       </div>
-
-      <div className="mt-12 w-full flex flex-col items-center gap-8 bg-background/50 backdrop-blur-sm border border-border/50 rounded-[32px] p-8 shadow-sm">
-        
-        {/* Fake Waveform Animation */}
-        {!isProcessing && (
-          <div className="flex items-center justify-center gap-1 h-12">
-            {[...Array(20)].map((_, i) => (
-              <motion.div
-                key={i}
-                className="w-1.5 bg-primary rounded-full"
-                animate={{ height: ["20%", "100%", "20%"] }}
-                transition={{
-                  duration: 0.8 + Math.random() * 0.5,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                  delay: Math.random() * 0.5,
-                }}
-              />
-            ))}
-          </div>
-        )}
-
-        {isProcessing && (
-          <div className="flex flex-col items-center gap-4 py-4">
-            <Loader2 className="size-8 animate-spin text-primary" />
-            <p className="text-sm font-medium text-muted-foreground animate-pulse">Transcribing audio...</p>
-          </div>
-        )}
-
-        {!isProcessing && (
-          <div className="flex items-center gap-4 text-muted-foreground font-mono">
-            <div className="size-2 rounded-full bg-red-500 animate-pulse" />
-            {formatTime(seconds)}
-          </div>
-        )}
-
-        <Button 
-          size="lg" 
-          variant={isProcessing ? "outline" : "destructive"} 
-          className="rounded-full h-14 px-8 text-base shadow-lg" 
-          onClick={handleStopClick}
-          disabled={isProcessing}
-        >
-          {isProcessing ? "Processing..." : (
-            <><Square className="mr-2 size-5 fill-current" /> Finish Answering</>
-          )}
-        </Button>
-      </div>
-    </motion.div>
-  )
+    </>}
+    {phase!=="sending" && <Button variant="ghost" onClick={onExit}>Exit and discard audio</Button>}
+  </section>
 }

@@ -1,50 +1,40 @@
-import * as React from "react"
-import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
-import { Video, Mic, Settings2 } from "lucide-react"
-import { toast } from "sonner"
+import { Mic } from "lucide-react"
+import { useState } from "react"
 
-interface SetupViewProps {
-  onStart: () => void
+const prompts: Record<string,string> = {
+  "job-interview": "Describe a difficult problem you solved. What did you do and what changed?",
+  presentation: "Explain an idea to someone outside your field. Why should they care?",
+  "sales-pitch": "Introduce a product, the problem it solves and your next step for the customer.",
+  meeting: "Give a project update and ask your team for one decision.",
+  podcast: "Which experience changed your mind about your career?",
+  teaching: "Teach a beginner a concept using one everyday example.",
+  debate: "Should universities require internships? Address one objection.",
+  ielts: "Describe a place where you enjoy learning and explain why.",
+  viva: "What gap did your research address and how did you evaluate your approach?",
+  "difficult-conversation": "Explain a missed deadline to a colleague and agree on a recovery plan."
 }
 
-export function SetupView({ onStart }: SetupViewProps) {
-  return (
-    <motion.div 
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="flex max-w-md mx-auto flex-col items-center justify-center text-center"
-    >
-      <div className="mb-8 flex size-20 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Video className="size-8" />
-      </div>
-      
-      <h1 className="mb-2 text-3xl font-bold tracking-tight">System Check</h1>
-      <p className="mb-8 text-muted-foreground text-balance">
-        Your camera and microphone are connected. Ensure you are in a quiet environment before beginning the practice session.
-      </p>
+const rehearsal = {
+  English: ["What research question would you pursue with this scholarship?", "Describe a setback and how it shaped your research."],
+  Français: ["Présentez-vous et décrivez votre domaine de recherche.", "Pourquoi avez-vous choisi cette université ?"],
+  Deutsch: ["Stellen Sie sich vor. Was möchten Sie erforschen?", "Warum möchten Sie an dieser Universität studieren?"],
+  中文: ["请介绍一下自己和你的研究方向。", "你为什么选择这所大学？"],
+  العربية: ["عرّف بنفسك وتحدث عن مجال بحثك.", "لماذا اخترت هذه الجامعة؟"]
+}
 
-      <div className="flex w-full flex-col gap-3">
-        <Button size="lg" className="h-12 w-full rounded-full text-base font-semibold" onClick={onStart}>
-          Start Interview
-        </Button>
-        <div className="flex justify-between gap-3">
-          <Button 
-            variant="outline" 
-            className="h-12 flex-1 rounded-full text-muted-foreground"
-            onClick={() => toast.success("Microphone is working perfectly!")}
-          >
-            <Mic className="mr-2 size-4" /> Test Mic
-          </Button>
-          <Button 
-            variant="outline" 
-            className="h-12 flex-1 rounded-full text-muted-foreground"
-            onClick={() => toast("Settings menu coming soon")}
-          >
-            <Settings2 className="mr-2 size-4" /> Settings
-          </Button>
-        </div>
-      </div>
-    </motion.div>
-  )
+export function SetupView({slug, title, onStart}: {slug: string, title: string, onStart: (prompt:string, local:boolean)=>void}) {
+  const [language, choose] = useState<keyof typeof rehearsal>("English")
+  const [index, select] = useState(0)
+  const local = slug === "rehearse"
+  const prompt = local ? rehearsal[language][index] : prompts[slug] ?? "Discuss your experience with " + title
+  return <section className="mx-auto max-w-xl space-y-6 rounded-3xl border bg-background p-7 shadow-sm">
+    <h1 className="text-2xl font-semibold">{title}</h1>
+    {local && <div className="flex flex-wrap gap-2">{(Object.keys(rehearsal) as (keyof typeof rehearsal)[]).map(name =>
+      <Button key={name} aria-pressed={language===name} variant={language===name?"default":"outline"} onClick={()=>choose(name)}>{name}</Button>)}</div>}
+    <p dir="auto" className="text-3xl font-serif">{prompt}</p>
+    {local && <Button variant="outline" onClick={()=>select(1-index)}>Switch question</Button>}
+    <p className="text-muted-foreground">Speak for up to 90 seconds, then listen back. {local ? "Audio stays in this tab. Compare your answers for clarity, structure and specific examples." : "Choose whether to send your recording to AI providers for transcription and English coaching. Signed-in reports include your transcript."}</p>
+    <Button onClick={()=>onStart(prompt, local)}><Mic/> Start countdown</Button>
+  </section>
 }

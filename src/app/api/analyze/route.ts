@@ -9,27 +9,20 @@ export async function POST(req: Request) {
   try {
     const { transcript, scenarioId, durationSeconds, sessionId: existingSessionId } = await req.json()
 
-    if (!transcript) {
-      return NextResponse.json({ error: "No transcript provided" }, { status: 400 })
+    if (typeof transcript !== "string" || !transcript.trim() || transcript.length > 12000 || !Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 120) {
+      return NextResponse.json({ error: "Invalid transcript or recording duration" }, { status: 400 })
     }
 
     const cookieStore = await cookies()
     const supabase = createClient(cookieStore)
     const { data: { user } } = await supabase.auth.getUser()
 
-    if (!user) {
-      const guestPractices = cookieStore.get('guest_practices')
-      if (guestPractices && parseInt(guestPractices.value) >= 1) {
-        return NextResponse.json(
-          { error: "You've used your free session! Please create an account to unlock unlimited practice." },
-          { status: 403 }
-        )
-      }
-    }
+    if (!user) return NextResponse.json({error:"Please sign in again."}, {status:401})
 
     // 1. Fetch Scenario Slug
     const { data: scenario } = await supabase.from('scenarios').select('slug, title').eq('id', scenarioId).single()
-    const scenarioSlug = scenario?.slug || 'job-interview'
+    if (!scenario) return NextResponse.json({error:"Scenario unavailable"}, {status:400})
+    const scenarioSlug = scenario.slug
 
     // 2. Fetch AI Memory (Last weaknesses for this scenario by this user)
     let previousWeaknesses: string[] = []
@@ -65,6 +58,7 @@ export async function POST(req: Request) {
     const analysis = await analyzeCommunication(transcript, scenarioSlug, durationSeconds || 60, previousWeaknesses)
 
     let finalSessionId = existingSessionId
+    let saved = false
     let attemptNumber = 1
 
     if (user) {
@@ -106,7 +100,7 @@ export async function POST(req: Request) {
         if (!attemptError && attempt) {
           // Save communication metrics
           const words = Math.round(analysis.metrics.wordsPerMinute * ((durationSeconds || 60) / 60))
-          await supabase.from('communication_metrics').insert({
+          const metrics = await supabase.from('communication_metrics').insert({
             attempt_id: attempt.id,
             words: words,
             wpm: analysis.metrics.wordsPerMinute,
@@ -128,7 +122,8 @@ export async function POST(req: Request) {
             weaknesses: r.feedback.weaknesses,
             advice: r.feedback.advice,
           }))
-          await supabase.from('coach_feedback').insert(feedbackEntries)
+          const feedback = await supabase.from('coach_feedback').insert(feedbackEntries)
+          saved = !metrics.error && !feedback.error
         } else {
           console.error("Failed to save practice attempt:", attemptError)
         }
@@ -138,19 +133,15 @@ export async function POST(req: Request) {
     const response = NextResponse.json({
       ...analysis,
       sessionId: finalSessionId,
-      attemptNumber
+      saved, attemptNumber
     })
-
-    if (!user) {
-      response.cookies.set('guest_practices', '1', { maxAge: 60 * 60 * 24 * 30 }) // 30 days
-    }
 
     return response
     
-  } catch (error: any) {
+  } catch (error) {
     console.error("Analysis pipeline error:", error)
     return NextResponse.json(
-      { error: error.message || "Failed to analyze transcript" },
+      { error: "Failed to analyze transcript" },
       { status: 500 }
     )
   }

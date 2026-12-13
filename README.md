@@ -78,3 +78,18 @@ Voxa was built using a highly sophisticated autonomous AI workflow. We utilized 
 3. Copy `.env.example` to `.env.local` and add at least one of `GROQ_API_KEY` or `OPENAI_API_KEY`.
 4. Run the development server: `npm run dev`
 5. Visit `http://localhost:3000` and start a practice session!
+
+## Deploying on AetherHost
+
+Deploy the repository using the GitHub runtime and set the environment values
+in AetherHost, including `NEXT_PUBLIC_SUPABASE_URL` and
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`. Set the AI provider credentials appropriate
+to your installation; do not commit credentials to the repository. The browser
+receives `NEXT_PUBLIC_` values, so never put private service-role keys in them.
+
+The Docker image installs dependencies during image creation. It builds the
+Next.js application when the container starts, so public Supabase values supplied
+by AetherHost are included in the browser bundle. Startup and every restart are
+therefore slower and need enough memory for a Next.js build. This is a
+compatibility workaround until the platform supports safe build-time public
+configuration; it is not an immutable prebuilt production bundle.

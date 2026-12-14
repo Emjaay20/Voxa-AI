@@ -3,14 +3,22 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LayoutDashboard, Video, MessageSquare, Settings, Sparkles } from "lucide-react"
+import {
+  LayoutDashboard,
+  Mic,
+  Globe2,
+  ClipboardCheck,
+  GraduationCap,
+  Sparkles,
+} from "lucide-react"
 import { cn } from "@/lib/cn"
 
 const navItems = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Practice Sessions", href: "/practice", icon: Video },
-  { name: "Feedback Hub", href: "/feedback", icon: MessageSquare },
-  { name: "Settings", href: "/settings", icon: Settings },
+  { name: "Voxa Coach", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Voxa Learn", href: "/learn", icon: Globe2 },
+  { name: "Voxa Speak", href: "/practice", icon: Mic },
+  { name: "Voxa Test", href: "/test", icon: ClipboardCheck },
+  { name: "Voxa Scholar", href: "/scholar", icon: GraduationCap },
 ]
 
 export function Sidebar() {

@@ -14,12 +14,21 @@ export function Navbar() {
               <span className="font-bold text-xl tracking-tight">Voxa</span>
             </Link>
           </div>
-          <nav className="flex items-center gap-4">
-            <Link href="/login" className={cn(buttonVariants({ variant: "ghost" }), "hidden sm:inline-flex text-muted-foreground hover:text-foreground")}>
+          <nav className="flex items-center gap-1 sm:gap-2">
+            <Link href="/learn" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden md:inline-flex text-muted-foreground hover:text-foreground")}>
+              Learn
+            </Link>
+            <Link href="/test" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden md:inline-flex text-muted-foreground hover:text-foreground")}>
+              Test Prep
+            </Link>
+            <Link href="/scholar" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden md:inline-flex text-muted-foreground hover:text-foreground")}>
+              Scholar
+            </Link>
+            <Link href="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden sm:inline-flex text-muted-foreground hover:text-foreground")}>
               Sign In
             </Link>
-            <Link href="/practice" className={cn(buttonVariants({ variant: "default" }), "rounded-full shadow-sm")}>
-              Start Practicing
+            <Link href="/practice" className={cn(buttonVariants({ variant: "default", size: "sm" }), "rounded-full shadow-sm")}>
+              Voxa Speak
             </Link>
           </nav>
         </div>

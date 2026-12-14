@@ -39,9 +39,11 @@ function Nav() {
           </span>
           <span className="font-serif text-xl leading-none">Voxa</span>
         </Link>
-        <nav className="hidden items-center gap-8 text-sm text-ink-muted md:flex">
+        <nav className="hidden items-center gap-7 text-sm text-ink-muted md:flex">
           <Link href="#features" className="hover:text-ink transition-colors">Features</Link>
-          <Link href="#how" className="hover:text-ink transition-colors">How it works</Link>
+          <Link href="/learn" className="hover:text-ink transition-colors">Voxa Learn</Link>
+          <Link href="/test" className="hover:text-ink transition-colors">Voxa Test</Link>
+          <Link href="/scholar" className="hover:text-ink transition-colors">Voxa Scholar</Link>
         </nav>
         <div className="flex items-center gap-1">
           <Link href="/login" className="btn-ghost hidden sm:inline-flex">Sign in</Link>
